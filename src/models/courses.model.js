@@ -3,19 +3,11 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const DATA_FILE = path.join(import.meta.dirname, '..', '..', 'data', 'courses.json');
-const FIELDS = ['title', 'instructor', 'level', 'credits'];
 const LEVELS = ['beginner', 'intermediate', 'advanced'];
 
 async function readCourses() {
-  try {
-    const text = await readFile(DATA_FILE, 'utf8');
-    return JSON.parse(text);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    // The file does not exist yet, so create it with an empty list.
-    await writeCourses([]);
-    return [];
-  }
+  const text = await readFile(DATA_FILE, 'utf8');
+  return JSON.parse(text);
 }
 
 async function writeCourses(courses) {
@@ -25,9 +17,10 @@ async function writeCourses(courses) {
 // Takes only the course fields, so the client cannot set id or dates.
 function pickFields(body) {
   const fields = {};
-  for (const name of FIELDS) {
-    if (body[name] !== undefined) fields[name] = body[name];
-  }
+  if (body.title !== undefined) fields.title = body.title;
+  if (body.instructor !== undefined) fields.instructor = body.instructor;
+  if (body.level !== undefined) fields.level = body.level;
+  if (body.credits !== undefined) fields.credits = body.credits;
   return fields;
 }
 
@@ -37,7 +30,10 @@ export function validateCourse(body, partial) {
     return ['body must be a JSON object'];
   }
 
-  const { title, instructor, level, credits } = body;
+  const title = body.title;
+  const instructor = body.instructor;
+  const level = body.level;
+  const credits = body.credits;
   const errors = [];
 
   if (title === undefined) {
@@ -70,18 +66,21 @@ export function validateCourse(body, partial) {
 export async function findAll(level) {
   const courses = await readCourses();
   if (level === undefined) return courses;
-  return courses.filter((c) => c.level.toLowerCase() === String(level).toLowerCase());
+  return courses.filter((course) => course.level.toLowerCase() === String(level).toLowerCase());
 }
 
 export async function findById(id) {
   const courses = await readCourses();
-  return courses.find((c) => c.id === id);
+  return courses.find((course) => course.id === id);
 }
 
 export async function create(body) {
   const courses = await readCourses();
   const now = new Date().toISOString();
-  const course = { id: randomUUID(), ...pickFields(body), createdAt: now, updatedAt: now };
+  const course = pickFields(body);
+  course.id = randomUUID();
+  course.createdAt = now;
+  course.updatedAt = now;
   courses.push(course);
   await writeCourses(courses);
   return course;
@@ -90,12 +89,14 @@ export async function create(body) {
 // PUT: old fields are removed, only id and createdAt stay.
 export async function replace(id, body) {
   const courses = await readCourses();
-  const index = courses.findIndex((c) => c.id === id);
+  const index = courses.findIndex((course) => course.id === id);
   if (index === -1) return null;
 
-  const { createdAt } = courses[index];
-  const updatedAt = new Date().toISOString();
-  courses[index] = { id, ...pickFields(body), createdAt, updatedAt };
+  const course = pickFields(body);
+  course.id = id;
+  course.createdAt = courses[index].createdAt;
+  course.updatedAt = new Date().toISOString();
+  courses[index] = course;
   await writeCourses(courses);
   return courses[index];
 }
@@ -103,18 +104,23 @@ export async function replace(id, body) {
 // PATCH: old fields stay, the sent ones are changed.
 export async function update(id, body) {
   const courses = await readCourses();
-  const index = courses.findIndex((c) => c.id === id);
+  const index = courses.findIndex((course) => course.id === id);
   if (index === -1) return null;
 
-  const updatedAt = new Date().toISOString();
-  courses[index] = { ...courses[index], ...pickFields(body), updatedAt };
+  const course = courses[index];
+  const changes = pickFields(body);
+  if (changes.title !== undefined) course.title = changes.title;
+  if (changes.instructor !== undefined) course.instructor = changes.instructor;
+  if (changes.level !== undefined) course.level = changes.level;
+  if (changes.credits !== undefined) course.credits = changes.credits;
+  course.updatedAt = new Date().toISOString();
   await writeCourses(courses);
   return courses[index];
 }
 
 export async function remove(id) {
   const courses = await readCourses();
-  const index = courses.findIndex((c) => c.id === id);
+  const index = courses.findIndex((course) => course.id === id);
   if (index === -1) return false;
 
   courses.splice(index, 1);
